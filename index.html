@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TeleFlow Pro - Professional Teleprompter</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Import Map for React & Icons -->
+    <script type="importmap">
+    {
+        "imports": {
+            "react": "https://esm.sh/react@18.2.0",
+            "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+            "lucide-react": "https://esm.sh/lucide-react@0.263.1"
+        }
+    }
+    </script>
+
+    <!-- Custom Styles -->
+    <style>
+        /* Custom Scrollbar hiding for clean prompter view */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        body {
+            background-color: #000;
+            color: #fff;
+            overscroll-behavior: none; /* Prevent bounce effects on Mac */
+            margin: 0;
+            font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+
+        /* Range Slider Styling */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent; 
+        }
+
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            background: #3b82f6; /* Blue-500 */
+            margin-top: -8px; 
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.5);
+        }
+
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #374151; /* Gray-700 */
+            border-radius: 2px;
+        }
+
+        /* Firefox styles */
+        input[type=range]::-moz-range-thumb {
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+            border: none;
+        }
+
+        input[type=range]::-moz-range-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #374151;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import React, { useState, useEffect, useRef, useMemo } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { 
+            Play, Pause, RotateCcw, Settings, Type, Layout, 
+            Monitor, FileText, Menu, X, ChevronRight, ChevronLeft, 
+            FlipHorizontal, FlipVertical, Plus, Trash2, Save, 
+            Clock, Mic, Cast, Eye, EyeOff, MoreVertical, 
+            FastForward, Rewind, Download, Moon, Sun, MonitorUp
+        } from 'lucide-react';
+
+        // --- Constants & Configs ---
+
+        const THEMES = {
+            classic: { name: 'Classic', bg: 'bg-black', text: 'text-white', accent: 'text-blue-500', marker: 'bg-red-500/30' },
+            inverted: { name: 'Inverted', bg: 'bg-white', text: 'text-black', accent: 'text-blue-600', marker: 'bg-yellow-400/30' },
+            yellow: { name: 'High Contrast', bg: 'bg-black', text: 'text-yellow-400', accent: 'text-yellow-600', marker: 'bg-white/20' },
+            green: { name: 'Green Room', bg: 'bg-gray-900', text: 'text-green-400', accent: 'text-green-600', marker: 'bg-green-900/50' },
+            blue: { name: 'Blue Calm', bg: 'bg-slate-900', text: 'text-blue-200', accent: 'text-blue-500', marker: 'bg-blue-900/50' },
+            amber: { name: 'Warm Amber', bg: 'bg-amber-950', text: 'text-amber-100', accent: 'text-amber-500', marker: 'bg-amber-900/50' },
+            red: { name: 'Low Light', bg: 'bg-black', text: 'text-red-600', accent: 'text-red-800', marker: 'bg-red-900/30' },
+            paper: { name: 'Paper', bg: 'bg-stone-100', text: 'text-stone-800', accent: 'text-stone-600', marker: 'bg-stone-300' },
+        };
+
+        const FONTS = [
+            { name: 'Sans Serif', class: 'font-sans' },
+            { name: 'Serif', class: 'font-serif' },
+            { name: 'Monospace', class: 'font-mono' },
+            { name: 'Dyslexic', class: 'font-sans' }, // Simulating generic accessible feel with sans
+        ];
+
+        const DEFAULT_SCRIPT = `Welcome to TeleFlow Pro.
+This is a professional-grade teleprompter application.
+
+## Core Features
+- Smooth hardware-accelerated scrolling
+- Horizontal and Vertical mirroring
+- Adjustable speed and font settings
+- Full script editor
+
+## Instructions
+1. Click the "Play" button below to start scrolling.
+2. Adjust speed using the slider.
+3. Use the Settings gear to change fonts and colors.
+4. Click 'Edit' to change this text.
+
+You can paste your own scripts here. The application calculates reading time automatically based on your word count and typical speaking pace.
+
+(Pause for effect)
+
+Ready? Let's begin.`;
+
+        // --- Components ---
+
+        const Button = ({ children, onClick, active, className = "", title }) => (
+            <button
+                onClick={onClick}
+                title={title}
+                className={`p-2 rounded-lg transition-all active:scale-95 flex items-center justify-center gap-2 ${
+                active 
+                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30' 
+                    : 'bg-gray-800/50 hover:bg-gray-700 text-gray-200'
+                } ${className}`}
+            >
+                {children}
+            </button>
+        );
+
+        const IconButton = ({ icon: Icon, onClick, active, label, size = 20, className="" }) => (
+            <button
+                onClick={onClick}
+                className={`p-3 rounded-full transition-colors flex flex-col items-center justify-center gap-1 ${
+                active ? 'bg-blue-600 text-white' : 'text-gray-400 hover:bg-white/10 hover:text-white'
+                } ${className}`}
+            >
+                <Icon size={size} />
+                {label && <span className="text-[10px] font-medium uppercase tracking-wider">{label}</span>}
+            </button>
+        );
+
+        // --- Main Application ---
+
+        function TeleFlowPro() {
+            // --- State: Core ---
+            const [mode, setMode] = useState('edit'); // 'edit', 'prompt'
+            const [scripts, setScripts] = useState([{ id: 1, title: 'Welcome Demo', content: DEFAULT_SCRIPT, lastModified: new Date() }]);
+            const [activeScriptId, setActiveScriptId] = useState(1);
+            const [sidebarOpen, setSidebarOpen] = useState(false);
+            const [settingsOpen, setSettingsOpen] = useState(false);
+
+            // --- State: Prompter Engine ---
+            const [isPlaying, setIsPlaying] = useState(false);
+            const [speed, setSpeed] = useState(25); // 0-100
+            const [scrollProgress, setScrollProgress] = useState(0);
+            const [elapsedTime, setElapsedTime] = useState(0);
+            
+            // --- State: Visuals ---
+            const [fontSize, setFontSize] = useState(64); // pt
+            const [lineHeight, setLineHeight] = useState(1.5);
+            const [margin, setMargin] = useState(20); // %
+            const [isMirroredX, setIsMirroredX] = useState(false);
+            const [isMirroredY, setIsMirroredY] = useState(false);
+            const [themeKey, setThemeKey] = useState('classic');
+            const [fontIndex, setFontIndex] = useState(0);
+            const [showGuide, setShowGuide] = useState(true);
+            const [uppercase, setUppercase] = useState(false);
+
+            // --- Refs ---
+            const scrollerRef = useRef(null);
+            const animationRef = useRef(null);
+            const lastTimeRef = useRef(0);
+            const promptContentRef = useRef(null);
+            const scrollAccumulatorRef = useRef(0); // Fix: High precision scroll tracker
+            
+            // Fix: Track speed in a ref to avoid restarting animation loop on change
+            const speedRef = useRef(speed);
+            useEffect(() => {
+                speedRef.current = speed;
+            }, [speed]);
+
+            // --- Derived State ---
+            const activeScript = scripts.find(s => s.id === activeScriptId) || scripts[0];
+            const currentTheme = THEMES[themeKey];
+            
+            // Stats
+            const wordCount = activeScript.content.split(/\s+/).filter(w => w.length > 0).length;
+            const estimatedTime = Math.ceil(wordCount / 130); // 130 wpm average
+
+            // --- Engine Logic ---
+
+            // Scroll Loop
+            useEffect(() => {
+                if (isPlaying) {
+                    // Initialize accumulator with current actual DOM position
+                    if (scrollerRef.current) {
+                        scrollAccumulatorRef.current = scrollerRef.current.scrollTop;
+                    }
+                    // Reset time reference to avoid large jumps on start
+                    lastTimeRef.current = performance.now();
+
+                    const animate = (time) => {
+                        const delta = time - lastTimeRef.current;
+                        lastTimeRef.current = time;
+
+                        if (scrollerRef.current) {
+                            // Logic: Determine pixels to move this frame
+                            // We use speedRef.current so we can change speed without restarting the effect
+                            const currentSpeed = speedRef.current;
+                            const pixelsPerSecond = currentSpeed * 2; 
+                            const moveAmount = (pixelsPerSecond * delta) / 1000;
+                            
+                            if (moveAmount > 0) {
+                                // Add to floating point accumulator
+                                scrollAccumulatorRef.current += moveAmount;
+                                
+                                // Apply to DOM (browser will round this, but we keep precision in ref)
+                                scrollerRef.current.scrollTop = scrollAccumulatorRef.current;
+                                
+                                // Optimization: Only update React state (progress) every ~200ms
+                                // prevents UI "shaking" from excessive re-renders
+                                if (Math.floor(time) % 200 < 20) {
+                                    const { scrollTop, scrollHeight, clientHeight } = scrollerRef.current;
+                                    const maxScroll = scrollHeight - clientHeight;
+                                    
+                                    if (maxScroll > 0) {
+                                        setScrollProgress((scrollTop / maxScroll) * 100);
+                                    }
+                                    
+                                    // Auto-stop at end
+                                    if (scrollAccumulatorRef.current >= maxScroll - 1 && maxScroll > 10) {
+                                        setIsPlaying(false);
+                                    }
+                                }
+                            }
+                        }
+                        animationRef.current = requestAnimationFrame(animate);
+                    };
+                    animationRef.current = requestAnimationFrame(animate);
+                } else {
+                    if (animationRef.current) cancelAnimationFrame(animationRef.current);
+                }
+                return () => {
+                    if (animationRef.current) cancelAnimationFrame(animationRef.current);
+                };
+            }, [isPlaying]); // Removed 'speed' dependency to prevent resets
+
+            // Timer Logic
+            useEffect(() => {
+                let interval;
+                if (isPlaying) {
+                interval = setInterval(() => {
+                    setElapsedTime(prev => prev + 1);
+                }, 1000);
+                }
+                return () => clearInterval(interval);
+            }, [isPlaying]);
+
+            // --- Handlers ---
+
+            const handleScriptChange = (e) => {
+                const updated = scripts.map(s => 
+                s.id === activeScriptId ? { ...s, content: e.target.value, lastModified: new Date() } : s
+                );
+                setScripts(updated);
+            };
+
+            const createNewScript = () => {
+                const newId = Date.now();
+                const newScript = {
+                id: newId,
+                title: 'Untitled Script',
+                content: 'Start writing here...',
+                lastModified: new Date()
+                };
+                setScripts([...scripts, newScript]);
+                setActiveScriptId(newId);
+                setMode('edit');
+                setSidebarOpen(false);
+            };
+
+            const deleteActiveScript = () => {
+                if (scripts.length === 1) return;
+                const newScripts = scripts.filter(s => s.id !== activeScriptId);
+                setScripts(newScripts);
+                setActiveScriptId(newScripts[0].id);
+            };
+
+            const togglePlay = () => setIsPlaying(!isPlaying);
+            const restart = () => {
+                if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
+                setElapsedTime(0);
+                setScrollProgress(0);
+                setIsPlaying(false);
+            };
+
+            // Keyboard Shortcuts
+            useEffect(() => {
+                const handleKeyDown = (e) => {
+                if (mode === 'prompt') {
+                    if (e.code === 'Space') {
+                    e.preventDefault();
+                    togglePlay();
+                    }
+                    if (e.code === 'ArrowUp') setSpeed(prev => Math.min(prev + 5, 100));
+                    if (e.code === 'ArrowDown') setSpeed(prev => Math.max(prev - 5, 0));
+                    if (e.code === 'Escape') setMode('edit');
+                }
+                };
+                window.addEventListener('keydown', handleKeyDown);
+                return () => window.removeEventListener('keydown', handleKeyDown);
+            }, [mode, isPlaying]);
+
+            // --- Renders ---
+
+            // NOTE: Changed from components to render functions to prevent input focus loss on re-renders
+            const renderSidebar = () => (
+                <div className={`fixed inset-y-0 left-0 w-80 bg-gray-900 border-r border-gray-800 z-50 transform transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+                <div className="p-4 h-full flex flex-col">
+                    <div className="flex justify-between items-center mb-6">
+                    <h2 className="text-xl font-bold text-blue-400 flex items-center gap-2">
+                        <Layout size={20} /> TeleFlow Pro
+                    </h2>
+                    <button onClick={() => setSidebarOpen(false)} className="text-gray-400 hover:text-white"><X size={20} /></button>
+                    </div>
+
+                    <button onClick={createNewScript} className="w-full bg-blue-600 hover:bg-blue-500 text-white p-3 rounded-lg flex items-center justify-center gap-2 mb-4 font-medium">
+                    <Plus size={18} /> New Script
+                    </button>
+
+                    <div className="flex-1 overflow-y-auto space-y-2">
+                    {scripts.map(s => (
+                        <div 
+                        key={s.id} 
+                        onClick={() => { setActiveScriptId(s.id); setSidebarOpen(false); }}
+                        className={`p-3 rounded-lg cursor-pointer border border-transparent hover:border-gray-700 ${activeScriptId === s.id ? 'bg-gray-800' : 'hover:bg-gray-800/50'}`}
+                        >
+                        <h3 className="text-gray-200 font-medium truncate">{s.title || 'Untitled'}</h3>
+                        <p className="text-gray-500 text-xs mt-1">{s.lastModified.toLocaleDateString()} • {s.content.substring(0, 30)}...</p>
+                        </div>
+                    ))}
+                    </div>
+
+                    <div className="mt-4 pt-4 border-t border-gray-800 text-gray-500 text-xs text-center">
+                    v1.0.0 • Local Storage Mode
+                    </div>
+                </div>
+                </div>
+            );
+
+            const renderSettingsDrawer = () => (
+                <div className={`fixed inset-y-0 right-0 w-80 md:w-96 bg-gray-900 border-l border-gray-800 z-50 transform transition-transform duration-300 ${settingsOpen ? 'translate-x-0' : 'translate-x-full'} overflow-y-auto`}>
+                <div className="p-6 space-y-8">
+                    <div className="flex justify-between items-center">
+                    <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                        <Settings size={20} /> Display Settings
+                    </h2>
+                    <button onClick={() => setSettingsOpen(false)} className="text-gray-400 hover:text-white"><X size={20} /></button>
+                    </div>
+
+                    {/* Typography */}
+                    <div className="space-y-4">
+                    <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider">Typography</h3>
+                    
+                    <div className="space-y-2">
+                        <div className="flex justify-between text-sm text-gray-300">
+                        <span>Font Size</span>
+                        <span>{fontSize}px</span>
+                        </div>
+                        <input type="range" min="24" max="150" value={fontSize} onChange={(e) => setFontSize(parseInt(e.target.value))} className="w-full accent-blue-500 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer"/>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                        <button onClick={() => setUppercase(!uppercase)} className={`p-2 rounded border ${uppercase ? 'bg-blue-600 border-blue-600 text-white' : 'border-gray-700 text-gray-400 hover:border-gray-500'}`}>UPPERCASE</button>
+                        <button onClick={() => setFontIndex((fontIndex + 1) % FONTS.length)} className="p-2 rounded border border-gray-700 text-gray-400 hover:border-gray-500">{FONTS[fontIndex].name}</button>
+                    </div>
+                    </div>
+
+                    {/* Layout */}
+                    <div className="space-y-4">
+                    <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider">Layout</h3>
+                    
+                    <div className="space-y-2">
+                        <div className="flex justify-between text-sm text-gray-300">
+                        <span>Side Margins</span>
+                        <span>{margin}%</span>
+                        </div>
+                        <input type="range" min="0" max="40" value={margin} onChange={(e) => setMargin(parseInt(e.target.value))} className="w-full accent-blue-500 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer"/>
+                    </div>
+
+                    <div className="space-y-2">
+                        <div className="flex justify-between text-sm text-gray-300">
+                        <span>Line Height</span>
+                        <span>{lineHeight}</span>
+                        </div>
+                        <input type="range" min="1" max="3" step="0.1" value={lineHeight} onChange={(e) => setLineHeight(parseFloat(e.target.value))} className="w-full accent-blue-500 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer"/>
+                    </div>
+                    </div>
+
+                    {/* Transform */}
+                    <div className="space-y-4">
+                    <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider">Mirroring & Orientation</h3>
+                    <div className="grid grid-cols-2 gap-3">
+                        <Button active={isMirroredX} onClick={() => setIsMirroredX(!isMirroredX)}>
+                        <FlipHorizontal size={18} /> Mirror X
+                        </Button>
+                        <Button active={isMirroredY} onClick={() => setIsMirroredY(!isMirroredY)}>
+                        <FlipVertical size={18} /> Mirror Y
+                        </Button>
+                    </div>
+                    </div>
+
+                    {/* Themes */}
+                    <div className="space-y-4">
+                    <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider">Theme</h3>
+                    <div className="grid grid-cols-2 gap-2">
+                        {Object.entries(THEMES).map(([key, t]) => (
+                        <button
+                            key={key}
+                            onClick={() => setThemeKey(key)}
+                            className={`p-2 text-sm rounded border flex items-center gap-2 ${themeKey === key ? 'border-blue-500 bg-blue-500/10 text-white' : 'border-gray-700 text-gray-400'}`}
+                        >
+                            <div className={`w-4 h-4 rounded-full border border-gray-600 ${t.bg}`}></div>
+                            {t.name}
+                        </button>
+                        ))}
+                    </div>
+                    </div>
+
+                </div>
+                </div>
+            );
+
+            const renderEditorView = () => (
+                <div className="flex-1 flex flex-col h-full bg-[#1a1b1e]">
+                {/* Editor Toolbar */}
+                <div className="h-16 border-b border-gray-800 bg-[#141517] flex items-center justify-between px-6">
+                    <div className="flex items-center gap-4">
+                    <button onClick={() => setSidebarOpen(true)} className="p-2 hover:bg-gray-800 rounded-lg text-gray-400"><Menu size={20}/></button>
+                    <input 
+                        type="text" 
+                        value={activeScript.title}
+                        onChange={(e) => {
+                        const updated = scripts.map(s => s.id === activeScriptId ? { ...s, title: e.target.value } : s);
+                        setScripts(updated);
+                        }}
+                        className="bg-transparent text-white font-bold text-lg focus:outline-none focus:ring-1 focus:ring-blue-500 rounded px-2"
+                    />
+                    </div>
+                    
+                    <div className="flex items-center gap-2">
+                    <span className="text-xs text-gray-500 mr-4 hidden md:inline-block">
+                        {wordCount} words • ~{estimatedTime} min read
+                    </span>
+                    <Button title="Save" onClick={() => {}}><Save size={18} /></Button>
+                    <Button title="Delete" onClick={deleteActiveScript} className="text-red-400 hover:text-red-300 hover:bg-red-900/20"><Trash2 size={18} /></Button>
+                    <div className="h-6 w-px bg-gray-700 mx-2"></div>
+                    <button 
+                        onClick={() => setMode('prompt')} 
+                        className="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-lg font-bold flex items-center gap-2 shadow-lg shadow-blue-900/20"
+                    >
+                        <Play size={18} fill="currentColor" /> PROMPT
+                    </button>
+                    </div>
+                </div>
+
+                {/* Text Area */}
+                <div className="flex-1 relative overflow-hidden">
+                    <textarea
+                    className="w-full h-full bg-[#1a1b1e] text-gray-300 p-8 md:p-12 text-lg md:text-xl font-mono resize-none focus:outline-none leading-relaxed"
+                    value={activeScript.content}
+                    onChange={handleScriptChange}
+                    spellCheck="false"
+                    placeholder="Enter your script here..."
+                    />
+                </div>
+                </div>
+            );
+
+            const renderPrompterView = () => (
+                <div className={`flex-1 flex flex-col relative overflow-hidden ${currentTheme.bg}`}>
+                
+                {/* Top Info Bar (Overlay) */}
+                <div className={`absolute top-0 left-0 right-0 z-20 flex justify-between p-4 transition-opacity duration-300 ${isPlaying ? 'opacity-30 hover:opacity-100' : 'opacity-100'}`}>
+                    <button onClick={() => setMode('edit')} className="bg-black/50 hover:bg-black/80 text-white backdrop-blur-md px-4 py-2 rounded-full flex items-center gap-2 text-sm font-medium border border-white/10">
+                    <ChevronLeft size={16} /> Edit
+                    </button>
+                    <div className="flex gap-2">
+                    <div className="bg-black/50 text-white backdrop-blur-md px-4 py-2 rounded-full font-mono text-sm border border-white/10 flex items-center gap-2">
+                        <Clock size={14} className="text-blue-400" />
+                        {Math.floor(elapsedTime / 60)}:{(elapsedTime % 60).toString().padStart(2, '0')}
+                    </div>
+                    <button onClick={() => setSettingsOpen(true)} className="bg-black/50 hover:bg-black/80 text-white backdrop-blur-md p-2 rounded-full border border-white/10">
+                        <Settings size={20} />
+                    </button>
+                    </div>
+                </div>
+
+                {/* Guide Overlay */}
+                {showGuide && (
+                    <div className="absolute top-1/2 left-0 right-0 z-10 pointer-events-none flex items-center">
+                        <div className="w-8 h-8 -ml-4 bg-red-500 rotate-45 transform"></div>
+                        <div className="h-0.5 flex-1 bg-red-500/30"></div>
+                        <div className="w-8 h-8 -mr-4 bg-red-500 rotate-45 transform"></div>
+                    </div>
+                )}
+
+                {/* Prompter Content Container */}
+                <div className="flex-1 relative">
+                    <div 
+                    ref={scrollerRef}
+                    className={`absolute inset-0 overflow-y-auto no-scrollbar scroll-smooth`}
+                    style={{
+                        scrollBehavior: 'auto' // Important: We handle smooth scrolling via JS
+                    }}
+                    >
+                    {/* Padding top/bottom allows scrolling completely through */}
+                    <div className="min-h-[50vh]"></div>
+                    
+                    <div 
+                        ref={promptContentRef}
+                        className={`
+                        max-w-full mx-auto outline-none select-none
+                        ${currentTheme.text} 
+                        ${FONTS[fontIndex].class}
+                        ${uppercase ? 'uppercase' : ''}
+                        `}
+                        style={{
+                        fontSize: `${fontSize}px`,
+                        lineHeight: lineHeight,
+                        paddingLeft: `${margin}%`,
+                        paddingRight: `${margin}%`,
+                        transform: `scaleX(${isMirroredX ? -1 : 1}) scaleY(${isMirroredY ? -1 : 1})`,
+                        textAlign: isMirroredX ? 'right' : 'left' // Fix alignment when mirrored
+                        }}
+                    >
+                        {activeScript.content.split('\n').map((line, i) => (
+                        <p key={i} className={`mb-4 ${line.startsWith('##') || line.startsWith('#') ? `${currentTheme.accent} font-bold` : ''}`}>
+                            {line}
+                        </p>
+                        ))}
+                    </div>
+
+                    <div className="min-h-[50vh]"></div>
+                    </div>
+                </div>
+
+                {/* Control Bar */}
+                <div className="h-24 bg-[#0f1012] border-t border-gray-800 flex items-center px-4 md:px-8 z-30">
+                    
+                    {/* Playback Controls */}
+                    <div className="flex-1 flex items-center justify-center gap-6">
+                    <IconButton 
+                        icon={RotateCcw} 
+                        onClick={restart} 
+                        label="Restart"
+                        className="hidden md:flex"
+                    />
+                    
+                    <IconButton 
+                        icon={Rewind} 
+                        onClick={() => scrollerRef.current.scrollTop -= 200} 
+                        size={24}
+                        className="hidden sm:flex"
+                    />
+
+                    <button 
+                        onClick={togglePlay}
+                        className={`w-16 h-16 rounded-full flex items-center justify-center transition-all transform hover:scale-105 ${isPlaying ? 'bg-red-600 text-white shadow-red-900/20' : 'bg-blue-600 text-white shadow-blue-900/20'} shadow-lg`}
+                    >
+                        {isPlaying ? <Pause size={32} fill="currentColor" /> : <Play size={32} fill="currentColor" className="ml-1" />}
+                    </button>
+
+                    <IconButton 
+                        icon={FastForward} 
+                        onClick={() => scrollerRef.current.scrollTop += 200} 
+                        size={24}
+                        className="hidden sm:flex"
+                    />
+                    
+                    {/* Speed Control */}
+                    <div className="flex flex-col items-center w-32 md:w-48 ml-4">
+                        <div className="flex justify-between w-full text-xs text-gray-500 font-bold mb-1">
+                            <span>SPEED</span>
+                            <span>{speed}</span>
+                        </div>
+                        <input 
+                        type="range" 
+                        min="0" 
+                        max="100" 
+                        value={speed} 
+                        onChange={(e) => setSpeed(parseInt(e.target.value))}
+                        className="w-full h-2 bg-gray-800 rounded-lg appearance-none cursor-pointer accent-blue-500"
+                        />
+                    </div>
+                    </div>
+                    
+                    {/* Right Tools */}
+                    <div className="hidden md:flex items-center gap-2 border-l border-gray-800 pl-4 ml-4">
+                    <IconButton 
+                        icon={showGuide ? Eye : EyeOff} 
+                        active={showGuide} 
+                        onClick={() => setShowGuide(!showGuide)} 
+                    />
+                    <IconButton 
+                        icon={isMirroredX ? FlipHorizontal : Monitor} 
+                        active={isMirroredX} 
+                        onClick={() => setIsMirroredX(!isMirroredX)} 
+                    />
+                    </div>
+
+                </div>
+                
+                {/* Progress Bar (Bottom Edge) */}
+                <div className="h-1 bg-gray-800 w-full absolute bottom-24 left-0">
+                    <div 
+                    className="h-full bg-blue-500 transition-all duration-100"
+                    style={{ width: `${scrollProgress}%` }}
+                    ></div>
+                </div>
+
+                </div>
+            );
+
+            return (
+                <div className="h-screen w-screen flex overflow-hidden bg-black text-white font-sans selection:bg-blue-500/30">
+                {renderSidebar()}
+                {renderSettingsDrawer()}
+                
+                {mode === 'edit' ? renderEditorView() : renderPrompterView()}
+
+                {/* Mobile/Global Sidebar Toggle (if not in prompter mode or controls hidden) */}
+                {!isPlaying && mode === 'prompt' && !settingsOpen && (
+                    <div className="fixed top-4 right-4 z-50 md:hidden">
+                        <button onClick={() => setSettingsOpen(true)} className="p-3 bg-gray-900/80 backdrop-blur rounded-full text-white border border-gray-700 shadow-xl">
+                        <Settings size={24} />
+                        </button>
+                    </div>
+                )}
+                </div>
+            );
+        }
+
+        const root = createRoot(document.getElementById('root'));
+        root.render(<TeleFlowPro />);
+    </script>
+</body>
+</html>
